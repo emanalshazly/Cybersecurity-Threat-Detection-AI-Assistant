@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cybersecurity Threat Detection AI Assistant</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🛡️ Cybersecurity Threat Detection AI Assistant</h1>
+            <p class="subtitle">Unified Platform for Detecting Cybersecurity Threats</p>
+        </header>
+
+        <div class="features-grid">
+            <!-- Phishing Detection -->
+            <div class="feature-card">
+                <div class="feature-icon">🎣</div>
+                <h2>Phishing Detection</h2>
+                <p>Analyze URLs to detect phishing attempts using ML</p>
+                <button onclick="showSection('phishing')">Launch Scanner</button>
+            </div>
+
+            <!-- LLM Attack Detection -->
+            <div class="feature-card">
+                <div class="feature-icon">🤖</div>
+                <h2>LLM Prompt Attack Detection</h2>
+                <p>Detect malicious prompts and injection attacks</p>
+                <button onclick="showSection('llm-attack')">Launch Scanner</button>
+            </div>
+
+            <!-- Chatbot -->
+            <div class="feature-card">
+                <div class="feature-icon">💬</div>
+                <h2>Security Chatbot</h2>
+                <p>Ask questions about cybersecurity topics</p>
+                <button onclick="window.location.href='http://localhost:5001'">Open Chatbot</button>
+            </div>
+
+            <!-- System Status -->
+            <div class="feature-card">
+                <div class="feature-icon">📊</div>
+                <h2>System Status</h2>
+                <p>View API health and model availability</p>
+                <button onclick="checkHealth()">Check Status</button>
+            </div>
+        </div>
+
+        <!-- Phishing Detection Section -->
+        <div id="phishing-section" class="detection-section" style="display:none;">
+            <button class="back-button" onclick="hideAllSections()">← Back to Dashboard</button>
+            <h2>🎣 Phishing URL Detection</h2>
+            <p>Enter a URL to check if it's a phishing attempt</p>
+
+            <div class="input-group">
+                <label for="phishing-url">URL:</label>
+                <input type="text" id="phishing-url" placeholder="https://example.com">
+                <button onclick="checkPhishing()">Analyze URL</button>
+            </div>
+
+            <div id="phishing-result" class="result-box"></div>
+        </div>
+
+        <!-- LLM Attack Detection Section -->
+        <div id="llm-attack-section" class="detection-section" style="display:none;">
+            <button class="back-button" onclick="hideAllSections()">← Back to Dashboard</button>
+            <h2>🤖 LLM Prompt Attack Detection</h2>
+            <p>Enter a prompt to check if it contains malicious content</p>
+
+            <div class="input-group">
+                <label for="llm-prompt">Prompt:</label>
+                <textarea id="llm-prompt" rows="4" placeholder="Enter the prompt to analyze..."></textarea>
+                <button onclick="checkLLMAttack()">Analyze Prompt</button>
+            </div>
+
+            <div id="llm-result" class="result-box"></div>
+        </div>
+
+        <!-- System Status Section -->
+        <div id="status-section" class="detection-section" style="display:none;">
+            <button class="back-button" onclick="hideAllSections()">← Back to Dashboard</button>
+            <h2>📊 System Status</h2>
+            <div id="status-result" class="result-box"></div>
+        </div>
+
+        <footer>
+            <p>Powered by Machine Learning & AI | Version 1.0.0</p>
+        </footer>
+    </div>
+
+    <script>
+        function showSection(section) {
+            hideAllSections();
+            document.getElementById(section + '-section').style.display = 'block';
+            document.querySelector('.features-grid').style.display = 'none';
+            document.querySelector('header .subtitle').style.display = 'none';
+        }
+
+        function hideAllSections() {
+            const sections = document.querySelectorAll('.detection-section');
+            sections.forEach(section => section.style.display = 'none');
+            document.querySelector('.features-grid').style.display = 'grid';
+            document.querySelector('header .subtitle').style.display = 'block';
+        }
+
+        async function checkPhishing() {
+            const url = document.getElementById('phishing-url').value;
+            const resultDiv = document.getElementById('phishing-result');
+
+            if (!url) {
+                resultDiv.innerHTML = '<div class="error">Please enter a URL</div>';
+                return;
+            }
+
+            resultDiv.innerHTML = '<div class="loading">🔄 Analyzing URL...</div>';
+
+            try {
+                const response = await fetch('/api/detect/phishing', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ url: url })
+                });
+
+                if (!response.ok) {
+                    const error = await response.json();
+                    throw new Error(error.error || 'Unknown error');
+                }
+
+                const data = await response.json();
+                const isPhishing = data.prediction === 'phishing';
+                const riskClass = data.risk_level === 'high' ? 'high-risk' : data.risk_level === 'medium' ? 'medium-risk' : 'low-risk';
+
+                resultDiv.innerHTML = `
+                    <div class="result ${isPhishing ? 'threat' : 'safe'}">
+                        <h3>${isPhishing ? '⚠️ PHISHING DETECTED' : '✅ LEGITIMATE'}</h3>
+                        <div class="result-details">
+                            <p><strong>URL:</strong> ${data.url}</p>
+                            <p><strong>Confidence:</strong> ${(parseFloat(data.confidence) * 100).toFixed(1)}%</p>
+                            <p><strong>Risk Level:</strong> <span class="${riskClass}">${data.risk_level.toUpperCase()}</span></p>
+                            <details>
+                                <summary>Show Feature Analysis</summary>
+                                <pre>${JSON.stringify(data.features, null, 2)}</pre>
+                            </details>
+                        </div>
+                    </div>
+                `;
+            } catch (error) {
+                resultDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+
+        async function checkLLMAttack() {
+            const prompt = document.getElementById('llm-prompt').value;
+            const resultDiv = document.getElementById('llm-result');
+
+            if (!prompt) {
+                resultDiv.innerHTML = '<div class="error">Please enter a prompt</div>';
+                return;
+            }
+
+            resultDiv.innerHTML = '<div class="loading">🔄 Analyzing prompt...</div>';
+
+            try {
+                const response = await fetch('/api/detect/llm-attack', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ prompt: prompt })
+                });
+
+                if (!response.ok) {
+                    const error = await response.json();
+                    throw new Error(error.error || 'Unknown error');
+                }
+
+                const data = await response.json();
+                const isMalicious = data.prediction === 'malicious';
+                const riskClass = data.risk_level === 'high' ? 'high-risk' : data.risk_level === 'medium' ? 'medium-risk' : 'low-risk';
+
+                resultDiv.innerHTML = `
+                    <div class="result ${isMalicious ? 'threat' : 'safe'}">
+                        <h3>${isMalicious ? '⚠️ MALICIOUS PROMPT DETECTED' : '✅ BENIGN PROMPT'}</h3>
+                        <div class="result-details">
+                            <p><strong>Confidence:</strong> ${(parseFloat(data.confidence) * 100).toFixed(1)}%</p>
+                            <p><strong>Risk Level:</strong> <span class="${riskClass}">${data.risk_level.toUpperCase()}</span></p>
+                            <details>
+                                <summary>Show Prompt</summary>
+                                <pre>${data.prompt}</pre>
+                            </details>
+                        </div>
+                    </div>
+                `;
+            } catch (error) {
+                resultDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+
+        async function checkHealth() {
+            showSection('status');
+            const resultDiv = document.getElementById('status-result');
+            resultDiv.innerHTML = '<div class="loading">🔄 Checking system status...</div>';
+
+            try {
+                const [healthResponse, infoResponse] = await Promise.all([
+                    fetch('/api/health'),
+                    fetch('/api/info')
+                ]);
+
+                const health = await healthResponse.json();
+                const info = await infoResponse.json();
+
+                const modelStatus = (name, available) =>
+                    `<span class="${available ? 'status-ok' : 'status-error'}">${available ? '✓' : '✗'} ${name}</span>`;
+
+                resultDiv.innerHTML = `
+                    <div class="result safe">
+                        <h3>System Information</h3>
+                        <div class="result-details">
+                            <p><strong>Status:</strong> <span class="status-ok">${health.status.toUpperCase()}</span></p>
+                            <p><strong>Version:</strong> ${info.version}</p>
+                            <p><strong>Description:</strong> ${info.description}</p>
+
+                            <h4>Model Status:</h4>
+                            <div class="model-status">
+                                ${modelStatus('Phishing Detection', health.models.phishing)}
+                                ${modelStatus('LLM Attack Detection', health.models.llm_attack)}
+                            </div>
+
+                            <h4>Available Endpoints:</h4>
+                            <pre>${JSON.stringify(info.endpoints, null, 2)}</pre>
+                        </div>
+                    </div>
+                `;
+            } catch (error) {
+                resultDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+    </script>
+</body>
+</html>

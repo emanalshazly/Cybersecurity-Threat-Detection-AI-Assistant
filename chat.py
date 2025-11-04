@@ -3,27 +3,48 @@ from langchain_community.embeddings import HuggingFaceEmbeddings
 from langchain_community.llms import HuggingFacePipeline
 from transformers import pipeline, AutoTokenizer, AutoModelForSeq2SeqLM
 from pinecone import Pinecone
-import os
+import sys
+from pathlib import Path
+import logging
+
+# Add config directory to path
+sys.path.append(str(Path(__file__).parent))
+from config.config import (
+    PINECONE_API_KEY,
+    PINECONE_INDEX_NAME,
+    PINECONE_NAMESPACE,
+    HF_EMBEDDING_MODEL,
+    HF_LLM_MODEL,
+    SECRET_KEY,
+    DEBUG_MODE,
+    API_HOST,
+    API_PORT
+)
+
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+logger = logging.getLogger(__name__)
 
 app = Flask(__name__)
+app.config['SECRET_KEY'] = SECRET_KEY
 
 # ====== Setup Pinecone ======
-os.environ["PINECONE_API_KEY"] = "pcsk_4MGrXL_81N5wYfQEEZUaQ2V11bf2R5VXKWwzxPK5uVzaD3NKU48Rp2pGSECpDVKQeXbcJM"
-pinecone_api_key = os.environ["PINECONE_API_KEY"]
-index_name = "cyber"
-namespace = "cyber-namespace"
+if not PINECONE_API_KEY:
+    logger.error("PINECONE_API_KEY not configured. Please set it in .env file.")
+    raise ValueError("PINECONE_API_KEY is required for the chatbot to function")
 
-pc = Pinecone(api_key=pinecone_api_key)
-index = pc.Index(index_name)
+pc = Pinecone(api_key=PINECONE_API_KEY)
+index = pc.Index(PINECONE_INDEX_NAME)
 
 # ====== Embedding Model ======
-embedding_model_name = "intfloat/e5-large"
-embedding = HuggingFaceEmbeddings(model_name=embedding_model_name)
+embedding = HuggingFaceEmbeddings(model_name=HF_EMBEDDING_MODEL)
 
 # ====== Load smaller LLM (for CPU) ======
-model_id = "google/flan-t5-small"
-tokenizer = AutoTokenizer.from_pretrained(model_id)
-model = AutoModelForSeq2SeqLM.from_pretrained(model_id)
+tokenizer = AutoTokenizer.from_pretrained(HF_LLM_MODEL)
+model = AutoModelForSeq2SeqLM.from_pretrained(HF_LLM_MODEL)
 
 pipe = pipeline(
     "text2text-generation",
@@ -36,29 +57,36 @@ llm = HuggingFacePipeline(pipeline=pipe)
 
 # ====== Chat function ======
 def chat_with_pinecone(query: str) -> str:
-    # Embed user query
-    query_vector = embedding.embed_query(query)
+    """
+    Query the RAG system using Pinecone vector database and LLM.
+    """
+    try:
+        # Embed user query
+        query_vector = embedding.embed_query(query)
 
-    # Query Pinecone index for top 3 relevant chunks
-    response = index.query(
-        vector=query_vector,
-        top_k=3,
-        namespace=namespace,
-        include_metadata=True
-    )
+        # Query Pinecone index for top 3 relevant chunks
+        response = index.query(
+            vector=query_vector,
+            top_k=3,
+            namespace=PINECONE_NAMESPACE,
+            include_metadata=True
+        )
 
-    # Extract texts from retrieved metadata
-    retrieved_texts = [match['metadata']['text'] for match in response['matches']]
+        # Extract texts from retrieved metadata
+        retrieved_texts = [match['metadata']['text'] for match in response['matches']]
 
-    # Combine context
-    context = "\n\n".join(retrieved_texts)
+        # Combine context
+        context = "\n\n".join(retrieved_texts)
 
-    # Prepare prompt for LLM
-    prompt = f"Context:\n{context}\n\nQuestion: {query}\nAnswer:"
+        # Prepare prompt for LLM
+        prompt = f"Context:\n{context}\n\nQuestion: {query}\nAnswer:"
 
-    # Generate answer
-    answer = llm(prompt)
-    return answer
+        # Generate answer
+        answer = llm(prompt)
+        return answer
+    except Exception as e:
+        logger.error(f"Error in chat_with_pinecone: {e}")
+        return f"I apologize, but I encountered an error processing your question: {str(e)}"
 
 # ====== Simple HTML UI ======
 html_template = """
@@ -98,4 +126,5 @@ def home():
     return render_template_string(html_template, answer=answer)
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    logger.info(f"Starting Cybersecurity Chatbot on {API_HOST}:{API_PORT + 1}")
+    app.run(host=API_HOST, port=API_PORT + 1, debug=DEBUG_MODE)

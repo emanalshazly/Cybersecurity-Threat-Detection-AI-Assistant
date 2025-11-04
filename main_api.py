@@ -1,5 +1,5 @@
 import pickle
-from flask import Flask, request, jsonify, render_template # ADDED render_template here
+from flask import Flask, request, jsonify, render_template
 import numpy as np
 import re
 from urllib.parse import urlparse
@@ -8,21 +8,44 @@ from bs4 import BeautifulSoup
 import socket
 import whois
 from datetime import datetime
+import sys
+from pathlib import Path
+import logging
+
+# Add config directory to path
+sys.path.append(str(Path(__file__).parent))
+from config.config import (
+    PHISHING_MODEL_PATH,
+    OPENPAGERANK_API_KEY,
+    REQUEST_TIMEOUT,
+    SECRET_KEY,
+    DEBUG_MODE,
+    API_HOST,
+    API_PORT
+)
+
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+logger = logging.getLogger(__name__)
 
 # --- Initialize Flask App ---
-app = Flask(__name__)
+app = Flask(__name__, template_folder='templates')
+app.config['SECRET_KEY'] = SECRET_KEY
 
 # --- Load Your Pre-trained Model ---
-# Make sure to have your model file (e.g., 'phishing_model.pkl') in the same directory.
-# This is a placeholder; you MUST replace it with your actual model loading.
 try:
-    with open(r'C:\Users\student\Desktop\314\API\phishing_model.pkl', 'rb') as model_file:
-        model = pickle.load(model_file)
-except FileNotFoundError:
-    print("Model file 'phishing_model.pkl' not found. The API will not work without it.")
-    model = None
+    if PHISHING_MODEL_PATH.exists():
+        with open(PHISHING_MODEL_PATH, 'rb') as model_file:
+            model = pickle.load(model_file)
+        logger.info(f"Phishing model loaded successfully from {PHISHING_MODEL_PATH}")
+    else:
+        logger.error(f"Model file not found at {PHISHING_MODEL_PATH}")
+        model = None
 except Exception as e:
-    print(f"Error loading model: {e}")
+    logger.error(f"Error loading model: {e}")
     model = None
 
 
@@ -41,12 +64,13 @@ def get_domain_in_title(url, domain):
     Returns 1 if present, 0 otherwise.
     """
     try:
-        response = requests.get(url, timeout=5)
+        response = requests.get(url, timeout=REQUEST_TIMEOUT)
         soup = BeautifulSoup(response.text, 'html.parser')
         title = soup.title.string.lower() if soup.title and soup.title.string else ''
         return 1 if domain.lower() in title else 0
-    except Exception:
+    except Exception as e:
         # If the page can't be reached or has no title, assume it's suspicious
+        logger.debug(f"Error checking domain in title: {e}")
         return 1
 
 def get_ratio_digits_url(url):
@@ -74,11 +98,12 @@ def get_google_index(url):
         # A simple way to check is to make a search query for the site
         query = f"site:{url}"
         headers = {'User-Agent': 'Mozilla/5.0'}
-        response = requests.get(f"https://www.google.com/search?q={query}", headers=headers, timeout=5)
+        response = requests.get(f"https://www.google.com/search?q={query}", headers=headers, timeout=REQUEST_TIMEOUT)
         # If the response doesn't contain certain "no results" phrases, it's likely indexed.
         return 0 if "did not match any documents" in response.text or "no results found" in response.text else 1
-    except Exception:
+    except Exception as e:
         # If search fails, we can't be sure, so we treat it as not indexed.
+        logger.debug(f"Error checking Google index: {e}")
         return 0
 
 def get_ip(domain):
@@ -126,25 +151,35 @@ def get_https_token(url):
     domain = get_domain_from_url(url)
     return 1 if 'https' in domain.lower() else 0
 
-import requests
-
 def get_page_rank(domain):
+    """
+    Fetches the page rank for a domain using OpenPageRank API.
+    Returns page rank decimal value, defaults to 1.0 if unavailable.
+    """
     try:
+        if not OPENPAGERANK_API_KEY:
+            logger.warning("OpenPageRank API key not configured, using default value")
+            return 1.0
+
         headers = {
-            'API-OPR': 'k0kk44o0ogc8osc8o0sc0ok0oos8oogwsw40sok0'  # Replace with your OpenPageRank API key
+            'API-OPR': OPENPAGERANK_API_KEY
         }
-        response = requests.get(f"https://openpagerank.com/api/v1.0/getPageRank?domains[]={domain}", headers=headers)
+        response = requests.get(
+            f"https://openpagerank.com/api/v1.0/getPageRank?domains[]={domain}",
+            headers=headers,
+            timeout=REQUEST_TIMEOUT
+        )
         data = response.json()
 
         # Check if data is valid
         if "response" in data and len(data["response"]) > 0:
             rank_data = data["response"][0]
-            return float(rank_data.get("page_rank_decimal", 1.0))  # Default to 1.0 if missing
+            return float(rank_data.get("page_rank_decimal", 1.0))
         else:
             return 1.0  # Neutral default
 
     except Exception as e:
-        print("Error fetching PageRank:", e)
+        logger.debug(f"Error fetching PageRank: {e}")
         return 1.0
 
 
@@ -224,5 +259,5 @@ def predict():
 
 # --- Run the App ---
 if __name__ == '__main__':
-    # Use host='0.0.0.0' to make the API accessible from your network
-    app.run(host='0.0.0.0', port=5000, debug=True)
+    logger.info(f"Starting Phishing Detection API on {API_HOST}:{API_PORT}")
+    app.run(host=API_HOST, port=API_PORT, debug=DEBUG_MODE)
